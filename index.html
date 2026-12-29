@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Saki-chan 3D Web Demo (No Hair)</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #0a0a12; color: #fff; font-family: Arial, sans-serif; }
+    #info { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.75); padding: 14px; border-radius: 10px; z-index: 10; font-size: 14px; line-height: 1.4; }
+    #status { position: absolute; top: 12px; right: 12px; background: rgba(0,0,0,0.75); padding: 8px 12px; border-radius: 8px; z-index: 10; }
+    #controls { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 12px 16px; border-radius: 12px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; z-index: 10; }
+    button { padding: 8px 14px; background: #e91e63; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #c2185b; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="info">
+    <b>Saki-chan Shark Girl (Armor)</b><br>
+    Drag to rotate · Scroll to zoom<br>
+    No hair version (as requested)
+  </div>
+  <div id="status">Loading model...</div>
+  <div id="controls">
+    <button onclick="playAnim('idle')">Idle</button>
+    <button onclick="playAnim('move')">Move</button>
+    <button onclick="playAnim('dash')">Dash</button>
+    <button onclick="playAnim('hit')">Hit</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111122);
+    scene.fog = new THREE.Fog(0x111122, 6, 22);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.15, 2.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.85, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(4, 6, 3);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshStandardMaterial({ color: 0x1a1a2a, roughness: 0.8 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    let mixer = null;
+    let actions = {};
+    let currentAction = null;
+
+    const loader = new THREE.GLTFLoader();
+
+    loader.load('Saki_Sharkgirl_Armor.glb', (gltf) => {
+      const model = gltf.scene;
+      model.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+
+      // Auto scale for Unreal cm units
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const scale = maxDim > 4 ? 1.7 / maxDim : 1;
+      model.scale.setScalar(scale);
+      model.position.y = -box.min.y * scale;
+      scene.add(model);
+
+      if (gltf.animations && gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+        gltf.animations.forEach((clip) => {
+          const name = clip.name.toLowerCase();
+          actions[name] = mixer.clipAction(clip);
+        });
+        // Play first or idle-like
+        const idleKey = Object.keys(actions).find(k => k.includes('idle') || k.includes('hover')) || Object.keys(actions)[0];
+        if (idleKey) {
+          currentAction = actions[idleKey];
+          currentAction.play();
+        }
+        document.getElementById('status').textContent = 'Loaded | Anims: ' + gltf.animations.map(a => a.name).join(', ');
+      } else {
+        document.getElementById('status').textContent = 'Loaded (no embedded anims)';
+      }
+
+      // Expose play function
+      window.playAnim = (keyword) => {
+        if (!mixer) return;
+        const key = Object.keys(actions).find(k => k.includes(keyword.toLowerCase()));
+        if (!key) return;
+        const action = actions[key];
+        if (currentAction && currentAction !== action) currentAction.fadeOut(0.25);
+        action.reset().fadeIn(0.25).play();
+        currentAction = action;
+      };
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const delta = clock.getDelta();
+        if (mixer) mixer.update(delta);
+        controls.update();
+        renderer.render(scene, camera);
+      }
+      animate();
+    }, (xhr) => {
+      if (xhr.total) {
+        const pct = Math.round((xhr.loaded / xhr.total) * 100);
+        document.getElementById('status').textContent = 'Loading... ' + pct + '%';
+      }
+    }, (err) => {
+      document.getElementById('status').textContent = 'Error loading model';
+      console.error(err);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

@@ -100,7 +100,6 @@
           const name = clip.name.toLowerCase();
           actions[name] = mixer.clipAction(clip);
         });
-        // Play first or idle-like
         const idleKey = Object.keys(actions).find(k => k.includes('idle') || k.includes('hover')) || Object.keys(actions)[0];
         if (idleKey) {
           currentAction = actions[idleKey];
@@ -111,7 +110,6 @@
         document.getElementById('status').textContent = 'Loaded (no embedded anims)';
       }
 
-      // Expose play function
       window.playAnim = (keyword) => {
         if (!mixer) return;
         const key = Object.keys(actions).find(k => k.includes(keyword.toLowerCase()));
